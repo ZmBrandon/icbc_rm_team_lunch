@@ -5,6 +5,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { api } from "@/lib/client/api";
 import { AdminGate } from "@/components/AdminGate";
+import { BackButton } from "@/components/BackButton";
 import { CATEGORIES, type AppSettings, type QuestionRow } from "@/lib/types";
 
 export default function AdminPage() {
@@ -62,10 +63,11 @@ function Admin() {
   const submitUrl = `${origin}/submit`;
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6">
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-4 sm:py-6">
+      <BackButton className="mb-3" />
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-4xl font-extrabold">🛠️ Question pool</h1>
-        <div className="flex gap-2">
+        <h1 className="text-3xl font-extrabold sm:text-4xl">🛠️ Question pool</h1>
+        <div className="flex flex-wrap gap-2">
           <Link href="/host" className="btn btn-yellow">Open host screen ▶</Link>
           <button className="btn btn-ghost" onClick={async () => { await api("/api/admin/logout", { body: {} }); location.reload(); }}>Log out</button>
         </div>

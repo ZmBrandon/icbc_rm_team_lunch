@@ -6,7 +6,7 @@ const display = Baloo_2({ variable: "--font-display", subsets: ["latin"], weight
 
 export const metadata: Metadata = {
   title: "Lunch Buzz 🔔",
-  description: "Team lunch buzz-in trivia",
+  description: "Team lunch trivia",
 };
 
 export const viewport: Viewport = {

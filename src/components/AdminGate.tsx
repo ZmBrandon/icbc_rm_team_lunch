@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
+import { BackButton } from "./BackButton";
 
 /** Shows a passcode prompt until the host is logged in. */
 export function AdminGate({ children }: { children: React.ReactNode }) {
@@ -18,7 +19,8 @@ export function AdminGate({ children }: { children: React.ReactNode }) {
   if (authed === null) return <div className="p-10 text-center opacity-70">Loading…</div>;
   if (authed) return <>{children}</>;
   return (
-    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-4 px-4">
+    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-4 px-4 py-6">
+      <BackButton className="self-start" />
       <div className="text-7xl anim-float">🔐</div>
       <h1 className="text-3xl font-extrabold">Host passcode</h1>
       <form

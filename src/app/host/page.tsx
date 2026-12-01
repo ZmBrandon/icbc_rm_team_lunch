@@ -15,6 +15,7 @@ import { Options } from "@/components/Options";
 import { Podium } from "@/components/Podium";
 import { Sticker } from "@/components/Sticker";
 import { HowToPlay } from "@/components/HowToPlay";
+import { BackButton } from "@/components/BackButton";
 
 export default function HostPage() {
   return (
@@ -97,7 +98,7 @@ function Host() {
         <div className="flex flex-1 flex-col items-center justify-center gap-8">
           {g?.status === "finished" && state.players.length > 0 ? (
             <>
-              <h1 className="anim-pop text-6xl font-extrabold">🏆 Final results</h1>
+              <h1 className="anim-pop text-center text-4xl font-extrabold md:text-6xl">🏆 Final results</h1>
               <div className="w-full max-w-3xl">
                 <Podium players={state.players} awards={state.awards} />
               </div>
@@ -107,8 +108,8 @@ function Host() {
             </>
           ) : (
             <div className="anim-pop text-center">
-              <div className="text-9xl anim-wiggle inline-block">🔔</div>
-              <h1 className="text-7xl font-extrabold">Lunch Buzz</h1>
+              <div className="text-8xl anim-wiggle inline-block md:text-9xl">🔔</div>
+              <h1 className="text-5xl font-extrabold md:text-7xl">Lunch Buzz</h1>
             </div>
           )}
           <div className="card flex flex-wrap items-center justify-center gap-3 p-4">
@@ -139,8 +140,8 @@ function Host() {
     return (
       <Frame toolbar={toolbar}>
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
-          <h1 className="anim-pop text-center text-6xl font-extrabold">📊 Scoreboard</h1>
-          <p className="text-center text-2xl opacity-80">After {g.round + 1} of {g.totalRounds} questions</p>
+          <h1 className="anim-pop text-center text-4xl font-extrabold md:text-6xl">📊 Scoreboard</h1>
+          <p className="text-center text-lg opacity-80 md:text-2xl">After {g.round + 1} of {g.totalRounds} questions</p>
           <Leaderboard players={state.players} big limit={10} onAdjust={(playerId, delta) => act({ action: "adjust", playerId, delta })} />
           <NextButton onClick={() => act({ action: "next" })} busy={busy} />
         </div>
@@ -153,9 +154,12 @@ function Host() {
 
 function Frame({ children, toolbar }: { children: React.ReactNode; toolbar: React.ReactNode }) {
   return (
-    <main className="flex min-h-screen w-full flex-1 flex-col px-6 py-4 md:px-10">
-      <div className="mb-4 flex items-center justify-between">
-        <div className="text-2xl font-extrabold">🔔 Lunch Buzz</div>
+    <main className="flex min-h-screen w-full flex-1 flex-col px-4 py-4 md:px-10">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <BackButton />
+          <div className="text-xl font-extrabold md:text-2xl">🔔 Lunch Buzz</div>
+        </div>
         {toolbar}
       </div>
       {children}
@@ -171,29 +175,29 @@ function Lobby({ state, toolbar, onStart, busy }: { state: PublicState; toolbar:
   }, []);
   return (
     <Frame toolbar={toolbar}>
-      <div className="grid flex-1 grid-cols-1 items-center gap-10 lg:grid-cols-[auto_1fr]">
+      <div className="grid flex-1 grid-cols-1 items-center gap-6 lg:grid-cols-[auto_1fr] lg:gap-10">
         <div className="flex flex-col items-center gap-4">
-          <h1 className="text-5xl font-extrabold">Scan to join!</h1>
-          <div className="anim-pop rounded-3xl bg-white p-5 shadow-2xl">
-            {url && <QRCodeSVG value={url} size={340} level="M" />}
+          <h1 className="text-3xl font-extrabold md:text-5xl">Scan to join!</h1>
+          <div className="anim-pop w-full max-w-[340px] rounded-3xl bg-white p-4 shadow-2xl md:p-5">
+            {url && <QRCodeSVG value={url} size={340} level="M" style={{ width: "100%", height: "auto" }} />}
           </div>
-          <div className="text-2xl font-bold opacity-90">{url.replace(/^https?:\/\//, "")}</div>
+          <div className="break-all text-center text-lg font-bold opacity-90 md:text-2xl">{url.replace(/^https?:\/\//, "")}</div>
         </div>
         <div className="flex flex-col gap-6">
-          <div className="text-3xl font-extrabold">
+          <div className="text-2xl font-extrabold md:text-3xl">
             {state.players.length === 0 ? "Waiting for players…" : `${state.players.length} player${state.players.length > 1 ? "s" : ""} in the house 🎉`}
           </div>
           <div className="flex flex-wrap gap-4">
             {state.players.map((p) => (
-              <div key={p.id} className="anim-pop card flex flex-col items-center px-5 py-3">
-                <div className="text-6xl anim-float" style={{ animationDelay: `${(p.name.length % 5) * 0.3}s` }}>{p.avatar}</div>
+              <div key={p.id} className="anim-pop card flex flex-col items-center px-3 py-2 md:px-5 md:py-3">
+                <div className="text-4xl anim-float md:text-6xl" style={{ animationDelay: `${(p.name.length % 5) * 0.3}s` }}>{p.avatar}</div>
                 <div className="mt-1 max-w-36 truncate text-xl font-bold">{p.name}</div>
               </div>
             ))}
             {state.players.length === 0 && <Sticker mood="lobby" size="text-8xl" />}
           </div>
           <HowToPlay seconds={Math.round(state.game!.settings.answer_ms / 1000)} />
-          <button className="btn btn-yellow self-start text-3xl" disabled={busy || state.players.length === 0} onClick={onStart}>
+          <button className="btn btn-yellow w-full text-2xl md:w-auto md:self-start md:text-3xl" disabled={busy || state.players.length === 0} onClick={onStart}>
             Start game ▶
           </button>
         </div>
@@ -237,7 +241,7 @@ function QuestionScreen({
         <div className="anim-pop flex flex-col items-center gap-3 py-2">
           <div className="flex items-center gap-4">
             <Sticker mood="correct" size="text-6xl" seed={g.round} />
-            <div className="text-4xl font-extrabold">{right.length} of {eligible.length} got it!</div>
+            <div className="text-2xl font-extrabold md:text-4xl">{right.length} of {eligible.length} got it!</div>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             {right.map((p, i) => (
@@ -254,11 +258,11 @@ function QuestionScreen({
     <Frame toolbar={toolbar}>
       <div className="grid flex-1 grid-cols-1 gap-8 xl:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-5">
-          <div className="flex items-center justify-between text-xl font-bold opacity-80">
+          <div className="flex items-center justify-between gap-2 text-base font-bold opacity-80 md:text-xl">
             <span>Question {g.round + 1} / {g.totalRounds}</span>
             <span className="rounded-full bg-white/10 px-4 py-1">{q.category}</span>
           </div>
-          <h1 key={g.round} className="anim-slide text-4xl font-extrabold leading-tight md:text-5xl">{q.prompt}</h1>
+          <h1 key={g.round} className="anim-slide text-2xl font-extrabold leading-tight md:text-5xl">{q.prompt}</h1>
           {q.authorName && q.authorName !== "Quizmaster" && (
             <div className="text-lg opacity-75">
               ✍️ Submitted by <b>{q.authorName}</b>
@@ -270,7 +274,7 @@ function QuestionScreen({
           <Options options={q.options} big correctOption={state.reveal?.correctOption} counts={state.reveal?.counts} />
           {g.phase === "question" && (
             <div className="flex flex-col gap-3">
-              <div className="text-3xl font-extrabold">
+              <div className="text-2xl font-extrabold md:text-3xl">
                 {answeredCount} / {eligible.length} answered {answeredCount === eligible.length && eligible.length > 0 && "✅"}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -290,7 +294,7 @@ function QuestionScreen({
             <div className="card anim-slide flex flex-col items-center gap-4 p-6 md:flex-row">
               <div className="flex-1">
                 <div className="text-lg font-bold uppercase tracking-wider opacity-70">💡 Why</div>
-                <p className="text-2xl leading-snug">{state.reveal.explanation || "No explanation given. Ask the author! 😄"}</p>
+                <p className="text-lg leading-snug md:text-2xl">{state.reveal.explanation || "No explanation given. Ask the author! 😄"}</p>
               </div>
               <Media url={q.mediaUrl} />
             </div>
@@ -325,8 +329,8 @@ function QuestionScreen({
 function Banner({ sticker, text, seed = 0 }: { sticker: Parameters<typeof Sticker>[0]["mood"]; text: string; seed?: number }) {
   return (
     <div key={text} className="anim-pop flex items-center justify-center gap-5 py-2">
-      <Sticker mood={sticker} size="text-7xl" seed={seed} />
-      <div className="text-4xl font-extrabold md:text-5xl">{text}</div>
+      <Sticker mood={sticker} size="text-5xl md:text-7xl" seed={seed} />
+      <div className="text-2xl font-extrabold md:text-5xl">{text}</div>
     </div>
   );
 }

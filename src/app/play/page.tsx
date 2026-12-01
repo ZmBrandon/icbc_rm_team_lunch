@@ -14,6 +14,7 @@ import { Media } from "@/components/Media";
 import { Options } from "@/components/Options";
 import { Sticker } from "@/components/Sticker";
 import { HowToPlay, OpensNotice } from "@/components/HowToPlay";
+import { BackButton } from "@/components/BackButton";
 
 export default function PlayPage() {
   const [session, setSession] = useState<Session | null>(null);
@@ -61,8 +62,11 @@ export default function PlayPage() {
 function Shell({ children, me }: { children: React.ReactNode; me?: PublicState["me"] }) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-6 pt-4">
-      <header className="mb-4 flex items-center justify-between">
-        <div className="text-xl font-extrabold">🔔 Lunch Buzz</div>
+      <header className="mb-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <BackButton />
+          <div className="hidden text-xl font-extrabold min-[400px]:block">🔔 Lunch Buzz</div>
+        </div>
         {me && (
           <div className="flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 font-bold">
             <span className="text-xl">{me.avatar}</span>

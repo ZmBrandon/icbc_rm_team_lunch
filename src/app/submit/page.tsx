@@ -7,6 +7,7 @@ import { getDeviceId, loadName, saveName } from "@/lib/client/device";
 import { burst } from "@/lib/client/fx";
 import { CATEGORIES, type QuestionRow } from "@/lib/types";
 import { Sticker } from "@/components/Sticker";
+import { BackButton } from "@/components/BackButton";
 
 interface Draft {
   authorName: string;
@@ -95,10 +96,11 @@ export default function SubmitPage() {
 
   return (
     <main className="mx-auto w-full max-w-lg flex-1 px-4 py-6">
+      <BackButton className="mb-3" />
       <header className="mb-5 flex items-center gap-3">
         <Link href="/" className="text-4xl anim-wiggle">🔔</Link>
         <div>
-          <h1 className="text-3xl font-extrabold leading-none">Submit a question</h1>
+          <h1 className="text-2xl font-extrabold leading-none sm:text-3xl">Submit a question</h1>
           <p className="opacity-80">Help build the pool for Thursday&apos;s lunch trivia!</p>
         </div>
       </header>
@@ -115,13 +117,13 @@ export default function SubmitPage() {
               <Sticker mood="correct" size="text-5xl" seed={mine.length} />
               <div>
                 <div className="text-xl font-extrabold">Thanks, you&apos;re in the pool! 🙌</div>
-                <div className="opacity-85">Heads up: you won&apos;t be able to buzz on your own question 😉</div>
+                <div className="opacity-85">Heads up: you&apos;ll sit out your own question on game day 😉</div>
               </div>
             </div>
           )}
 
           <form onSubmit={submit} className="card flex flex-col gap-4 p-5">
-            <Field label="Your name" hint="Use the same name you'll play with, so we can stop you buzzing on your own question.">
+            <Field label="Your name" hint="Use the same name you'll play with. You'll sit out your own question on game day.">
               <input className="input" required maxLength={40} value={draft.authorName} onChange={(e) => set("authorName", e.target.value)} placeholder="e.g. Alice W." />
             </Field>
             <Field label="Category">

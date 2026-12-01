@@ -24,19 +24,19 @@ export function Leaderboard({
       {shown.map((p, i) => (
         <li
           key={p.id}
-          className={`anim-slide flex items-center gap-3 rounded-2xl px-4 ${big ? "py-3 text-2xl" : "py-2 text-lg"}
+          className={`anim-slide flex items-center gap-2 rounded-2xl px-3 md:gap-3 md:px-4 ${big ? "py-2 text-lg md:py-3 md:text-2xl" : "py-2 text-base md:text-lg"}
             ${p.id === highlightId ? "bg-yellow-400 text-indigo-950" : "bg-white/10"}`}
           style={{ animationDelay: `${i * 70}ms` }}
         >
-          <span className="w-10 text-center font-extrabold">{medal(ranks[i])}</span>
-          <span className={big ? "text-4xl" : "text-2xl"}>{p.avatar}</span>
+          <span className="w-8 shrink-0 text-center font-extrabold md:w-10">{medal(ranks[i])}</span>
+          <span className={big ? "text-3xl md:text-4xl" : "text-2xl"}>{p.avatar}</span>
           <span className="flex-1 truncate font-bold">
             {p.name}
             {p.streak >= 3 && <span className="ml-2 anim-wiggle inline-block">🔥</span>}
           </span>
-          <span className="font-extrabold tabular-nums">{p.score} <span className="text-sm opacity-70">pts</span></span>
+          <span className="shrink-0 font-extrabold tabular-nums">{p.score} <span className="text-sm opacity-70">pts</span></span>
           {onAdjust && (
-            <span className="ml-2 flex gap-1 text-sm">
+            <span className="ml-1 flex shrink-0 gap-1 text-sm">
               <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, -1)}>−1</button>
               <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, 1)}>+1</button>
             </span>
