@@ -1,0 +1,48 @@
+"use client";
+
+import type { PublicPlayer } from "@/lib/types";
+import { rankNumbers } from "@/lib/logic";
+
+export function Leaderboard({
+  players,
+  highlightId,
+  limit,
+  big = false,
+  onAdjust,
+}: {
+  players: PublicPlayer[];
+  highlightId?: string | null;
+  limit?: number;
+  big?: boolean;
+  onAdjust?: (playerId: string, delta: number) => void;
+}) {
+  const ranks = rankNumbers(players);
+  const shown = players.slice(0, limit ?? players.length);
+  const medal = (r: number) => (r === 1 ? "🥇" : r === 2 ? "🥈" : r === 3 ? "🥉" : `#${r}`);
+  return (
+    <ol className="flex flex-col gap-2">
+      {shown.map((p, i) => (
+        <li
+          key={p.id}
+          className={`anim-slide flex items-center gap-3 rounded-2xl px-4 ${big ? "py-3 text-2xl" : "py-2 text-lg"}
+            ${p.id === highlightId ? "bg-yellow-400 text-indigo-950" : "bg-white/10"}`}
+          style={{ animationDelay: `${i * 70}ms` }}
+        >
+          <span className="w-10 text-center font-extrabold">{medal(ranks[i])}</span>
+          <span className={big ? "text-4xl" : "text-2xl"}>{p.avatar}</span>
+          <span className="flex-1 truncate font-bold">
+            {p.name}
+            {p.streak >= 3 && <span className="ml-2 anim-wiggle inline-block">🔥</span>}
+          </span>
+          <span className="font-extrabold tabular-nums">{p.score}</span>
+          {onAdjust && (
+            <span className="ml-2 flex gap-1 text-sm">
+              <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, -50)}>−50</button>
+              <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, 50)}>+50</button>
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}

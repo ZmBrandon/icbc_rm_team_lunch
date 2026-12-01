@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-display);
+  --color-ink: #1e1b4b;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  color: #fff;
+  background:
+    radial-gradient(1200px 600px at 10% -10%, #7c3aed55, transparent 60%),
+    radial-gradient(900px 500px at 110% 10%, #ec489955, transparent 60%),
+    radial-gradient(900px 700px at 50% 120%, #0ea5e955, transparent 60%),
+    #1e1b4b;
+  background-attachment: fixed;
+  font-family: var(--font-display), system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.card {
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 1.25rem;
+  backdrop-filter: blur(8px);
+}
+
+.input {
+  width: 100%;
+  border-radius: 0.75rem;
+  background: rgb(255 255 255 / 0.92);
+  color: #1e1b4b;
+  padding: 0.7rem 0.9rem;
+  font-size: 1rem;
+  outline: none;
+  border: 2px solid transparent;
+}
+.input:focus {
+  border-color: #facc15;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  padding: 0.75rem 1.4rem;
+  font-weight: 800;
+  transition: transform 0.08s ease, filter 0.15s ease, opacity 0.15s;
+  user-select: none;
+}
+.btn:active {
+  transform: scale(0.96);
+}
+.btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.btn-yellow {
+  background: #facc15;
+  color: #1e1b4b;
+  box-shadow: 0 6px 0 #a16207;
+}
+.btn-pink {
+  background: #ec4899;
+  color: #fff;
+  box-shadow: 0 6px 0 #9d174d;
+}
+.btn-ghost {
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+
+/* ---------- animations ---------- */
+@keyframes pop-in {
+  0% { transform: scale(0.3) rotate(-8deg); opacity: 0; }
+  60% { transform: scale(1.15) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-10px); }
+  40%, 80% { transform: translateX(10px); }
+}
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+@keyframes ring {
+  0% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.7); }
+  100% { box-shadow: 0 0 0 40px rgb(239 68 68 / 0); }
+}
+@keyframes slide-up {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes marquee {
+  from { background-position: 0 0; }
+  to { background-position: 200px 0; }
+}
+
+.anim-pop { animation: pop-in 0.55s cubic-bezier(.2,1.4,.4,1) both; }
+.anim-wiggle { animation: wiggle 0.6s ease-in-out infinite; }
+.anim-float { animation: float 2.2s ease-in-out infinite; }
+.anim-shake { animation: shake 0.45s ease-in-out both; }
+.anim-spin { animation: spin-slow 6s linear infinite; }
+.anim-ring { animation: ring 1.2s ease-out infinite; }
+.anim-slide { animation: slide-up 0.4s ease-out both; }
+.anim-rise { animation: rise 0.9s cubic-bezier(.2,1.2,.4,1) both; transform-origin: bottom; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-pop, .anim-wiggle, .anim-float, .anim-shake, .anim-spin, .anim-ring, .anim-slide, .anim-rise {
+    animation: none;
+  }
+}
