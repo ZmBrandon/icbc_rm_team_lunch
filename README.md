@@ -33,6 +33,9 @@
    `DATABASE_URL`、`ADMIN_PASSCODE`（你自己定的主持口令）、`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`
 4. **Deploy**。完成后会得到 `https://xxxx.vercel.app`。
 
+### 检查部署是否正常
+打开 `https://xxxx.vercel.app/api/health`，每一项都应该是 `"ok": true`（Realtime 那项可选）。哪一项是 false，`detail` 里会写怎么修。改完 Vercel 环境变量后，记得到 **Deployments → … → Redeploy** 才会生效。
+
 ### 3. 发投稿链接
 打开 `https://xxxx.vercel.app/admin` → 输入口令 → 页面上有 **投稿链接 + 二维码**，点 Copy link 发到群里。
 

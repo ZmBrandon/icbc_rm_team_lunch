@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { GameError } from "./game";
+import { diagnose } from "./diagnose";
 
 /** Wraps a route handler so thrown errors become JSON responses. */
 export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
@@ -19,7 +20,7 @@ export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response
         return NextResponse.json({ error: msg, code: "invalid" }, { status: 400 });
       }
       console.error(err);
-      return NextResponse.json({ error: "Something went wrong on the server.", code: "server" }, { status: 500 });
+      return NextResponse.json({ error: `Server problem: ${diagnose(err)}`, code: "server" }, { status: 500 });
     }
   };
 }
