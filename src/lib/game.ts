@@ -16,7 +16,6 @@ import type {
   AppSettings,
   Award,
   GameSettings,
-  LastResult,
   Phase,
   PublicPlayer,
   PublicState,
@@ -41,10 +40,6 @@ interface GameRow {
   total_rounds: number;
   deadline_at: Date | null;
   opened_at: Date | null;
-  buzz_remaining_ms: number | null;
-  buzzed_player_id: string | null;
-  locked_player_ids: string[];
-  last_result: LastResult | null;
   settings: GameSettings;
   created_at: Date;
 }
@@ -59,8 +54,7 @@ interface PlayerRow {
   score: number;
   correct_count: number;
   wrong_count: number;
-  buzz_count: number;
-  buzz_ms_total: string | number;
+  answer_ms_total: string | number;
   streak: number;
   best_streak: number;
 }
@@ -78,29 +72,25 @@ interface GameQuestionRow {
   author_device_id: string | null;
 }
 
-const TIMED: Phase[] = ["reading", "open", "answering"];
+interface AnswerRow {
+  player_id: string;
+  option: number;
+  answered_at: Date;
+}
 
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
 
 export async function getSettings(sql: Tx = db()): Promise<AppSettings> {
-  const [row] = await sql<AppSettings[]>`select * from app_settings where id = 1`;
+  const [row] = await sql<AppSettings[]>`
+    select submissions_open, question_count, answer_ms, leaderboard_every from app_settings where id = 1`;
   if (!row) throw new GameError("no_settings", "Database not initialized. Run supabase/schema.sql.", 500);
   return row;
 }
 
 export async function updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-  const allowed: (keyof AppSettings)[] = [
-    "submissions_open",
-    "question_count",
-    "correct_points",
-    "wrong_penalty",
-    "read_ms",
-    "buzz_ms",
-    "answer_ms",
-    "leaderboard_every",
-  ];
+  const allowed: (keyof AppSettings)[] = ["submissions_open", "question_count", "answer_ms", "leaderboard_every"];
   const clean: Record<string, unknown> = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
   if (Object.keys(clean).length === 0) return getSettings();
@@ -140,110 +130,58 @@ async function playerByToken(sql: Tx, token: string | null | undefined): Promise
 
 async function setGame(sql: Tx, id: string, patch: Partial<GameRow>): Promise<GameRow> {
   const values: Record<string, unknown> = { ...patch, updated_at: new Date() };
-  if ("last_result" in patch) values.last_result = patch.last_result === null ? null : sql.json(patch.last_result as never);
   const [g] = await sql<GameRow[]>`update games set ${sql(values)} where id = ${id} returning *`;
   return g;
 }
 
-async function startRound(sql: Tx, g: GameRow, round: number, now: number): Promise<GameRow> {
+async function startQuestion(sql: Tx, g: GameRow, round: number, now: number): Promise<GameRow> {
   return setGame(sql, g.id, {
     status: "playing",
-    phase: "reading",
+    phase: "question",
     round,
-    deadline_at: new Date(now + g.settings.read_ms),
-    opened_at: null,
-    buzz_remaining_ms: null,
-    buzzed_player_id: null,
-    locked_player_ids: [],
-    last_result: null,
+    opened_at: new Date(now),
+    deadline_at: new Date(now + g.settings.answer_ms),
   });
 }
 
-/** Players who could still buzz on this round. */
-async function eligibleCount(sql: Tx, g: GameRow, q: GameQuestionRow): Promise<number> {
-  const players = await sql<PlayerRow[]>`select * from players where game_id = ${g.id}`;
-  return players.filter((p) => !g.locked_player_ids.includes(p.id) && !isAuthor(p, q)).length;
-}
-
-async function logEvent(sql: Tx, g: GameRow, playerId: string | null, type: string, msAfterOpen: number | null) {
-  await sql`insert into events (game_id, round, player_id, type, ms_after_open)
-            values (${g.id}, ${g.round}, ${playerId}, ${type}, ${msAfterOpen})`;
-}
-
-/** Penalizes the buzzed player and either reopens buzzing or reveals the answer. */
-async function applyWrong(
-  sql: Tx,
-  g: GameRow,
-  q: GameQuestionRow,
-  playerId: string,
-  option: number | null,
-  now: number,
-): Promise<GameRow> {
-  const penalty = g.settings.wrong_penalty;
-  await sql`update players set score = score - ${penalty}, wrong_count = wrong_count + 1, streak = 0
-            where id = ${playerId}`;
-  await logEvent(sql, g, playerId, option === null ? "timeout" : "wrong", null);
-  const locked = [...g.locked_player_ids, playerId];
-  const result: LastResult = {
-    playerId,
-    correct: false,
-    option,
-    timeout: option === null,
-    points: -penalty,
-    at: now,
-  };
-  const remaining = g.buzz_remaining_ms ?? 0;
-  const lockedGame = { ...g, locked_player_ids: locked };
-  const left = await eligibleCount(sql, lockedGame, q);
-  if (left > 0 && remaining > 1000) {
-    return setGame(sql, g.id, {
-      phase: "open",
-      locked_player_ids: locked,
-      buzzed_player_id: null,
-      deadline_at: new Date(now + remaining),
-      opened_at: new Date(now),
-      buzz_remaining_ms: null,
-      last_result: result,
-    });
-  }
-  return setGame(sql, g.id, {
-    phase: "reveal",
-    locked_player_ids: locked,
-    deadline_at: null,
-    last_result: result,
-  });
-}
-
-/** Moves the game forward if the current timed phase has run out. Call with the row locked. */
-async function applyDue(sql: Tx, g: GameRow, now: number): Promise<GameRow> {
-  for (let guard = 0; guard < 5; guard++) {
-    if (!TIMED.includes(g.phase) || !g.deadline_at || g.deadline_at.getTime() > now) return g;
-    if (g.phase === "reading") {
-      g = await setGame(sql, g.id, {
-        phase: "open",
-        opened_at: g.deadline_at,
-        deadline_at: new Date(g.deadline_at.getTime() + g.settings.buzz_ms),
-      });
-    } else if (g.phase === "open") {
-      g = await setGame(sql, g.id, {
-        phase: "reveal",
-        deadline_at: null,
-        last_result: { playerId: null, correct: false, option: null, noBuzz: true, at: now },
-      });
-    } else {
-      const q = await gameQuestion(sql, g.id, g.round);
-      if (!q || !g.buzzed_player_id) {
-        g = await setGame(sql, g.id, { phase: "reveal", deadline_at: null });
+/** Closes the current question: scores everyone's answers and shows the reveal. */
+async function revealQuestion(sql: Tx, g: GameRow): Promise<GameRow> {
+  if (g.phase !== "question") return g;
+  const q = await gameQuestion(sql, g.id, g.round);
+  if (q) {
+    const [players, answers] = await Promise.all([
+      sql<PlayerRow[]>`select * from players where game_id = ${g.id}`,
+      sql<AnswerRow[]>`select player_id, option, answered_at from answers where game_id = ${g.id} and round = ${g.round}`,
+    ]);
+    const byPlayer = new Map(answers.map((a) => [a.player_id, a]));
+    const openedAt = g.opened_at?.getTime() ?? 0;
+    for (const p of players) {
+      if (isAuthor(p, q)) continue; // authors sit this one out, streak untouched
+      const a = byPlayer.get(p.id);
+      if (a && a.option === q.correct_option) {
+        const ms = Math.max(0, a.answered_at.getTime() - openedAt);
+        await sql`update players set score = score + 1, correct_count = correct_count + 1,
+                    answer_ms_total = answer_ms_total + ${ms},
+                    streak = streak + 1, best_streak = greatest(best_streak, streak + 1)
+                  where id = ${p.id}`;
       } else {
-        g = await applyWrong(sql, g, q, g.buzzed_player_id, null, now);
+        await sql`update players set streak = 0, wrong_count = wrong_count + ${a ? 1 : 0} where id = ${p.id}`;
       }
     }
+  }
+  return setGame(sql, g.id, { phase: "reveal", deadline_at: null });
+}
+
+/** Closes the question if its timer ran out. Call with the game row locked. */
+async function applyDue(sql: Tx, g: GameRow, now: number): Promise<GameRow> {
+  if (g.phase === "question" && g.deadline_at && g.deadline_at.getTime() <= now) {
+    return revealQuestion(sql, g);
   }
   return g;
 }
 
 function toPublicPlayer(p: PlayerRow): PublicPlayer {
-  const total = Number(p.buzz_ms_total);
+  const total = Number(p.answer_ms_total);
   return {
     id: p.id,
     name: p.name,
@@ -251,8 +189,7 @@ function toPublicPlayer(p: PlayerRow): PublicPlayer {
     score: p.score,
     correctCount: p.correct_count,
     wrongCount: p.wrong_count,
-    buzzCount: p.buzz_count,
-    avgBuzzMs: p.buzz_count > 0 ? Math.round(total / p.buzz_count) : null,
+    avgCorrectMs: p.correct_count > 0 ? Math.round(total / p.correct_count) : null,
     streak: p.streak,
     bestStreak: p.best_streak,
   };
@@ -260,21 +197,14 @@ function toPublicPlayer(p: PlayerRow): PublicPlayer {
 
 async function computeAwards(sql: Tx, g: GameRow, players: PublicPlayer[]): Promise<Award[]> {
   const awards: Award[] = [];
-  const buzzers = players.filter((p) => p.avgBuzzMs !== null);
-  if (buzzers.length) {
-    const fastest = [...buzzers].sort((a, b) => a.avgBuzzMs! - b.avgBuzzMs!)[0];
+  const correct = players.filter((p) => p.avgCorrectMs !== null);
+  if (correct.length) {
+    const fastest = [...correct].sort((a, b) => a.avgCorrectMs! - b.avgCorrectMs!)[0];
     awards.push({
       emoji: "⚡",
-      title: "Fastest Finger",
+      title: "Speed Demon",
       winner: `${fastest.avatar} ${fastest.name}`,
-      detail: `avg ${(fastest.avgBuzzMs! / 1000).toFixed(2)}s to buzz`,
-    });
-    const brave = [...buzzers].sort((a, b) => b.buzzCount - a.buzzCount)[0];
-    awards.push({
-      emoji: "🦸",
-      title: "Brave Buzzer",
-      winner: `${brave.avatar} ${brave.name}`,
-      detail: `${brave.buzzCount} buzzes`,
+      detail: `avg ${(fastest.avgCorrectMs! / 1000).toFixed(1)}s per correct answer`,
     });
   }
   const streaker = [...players].sort((a, b) => b.bestStreak - a.bestStreak)[0];
@@ -288,7 +218,7 @@ async function computeAwards(sql: Tx, g: GameRow, players: PublicPlayer[]): Prom
   }
   const authors = await sql<{ author_name: string; n: number }[]>`
     select author_name, count(*)::int as n from game_questions
-    where game_id = ${g.id} and author_name <> '' and author_name <> 'Quizmaster'
+    where game_id = ${g.id} and idx <= ${g.round} and author_name <> '' and author_name <> 'Quizmaster'
     group by author_name order by n desc limit 1`;
   if (authors[0]) {
     awards.push({
@@ -307,32 +237,43 @@ async function computeAwards(sql: Tx, g: GameRow, players: PublicPlayer[]): Prom
 
 export async function getState(token?: string | null): Promise<PublicState> {
   const sql = db();
-  const now = Date.now();
   let g = await latestGame(sql);
-  if (g && TIMED.includes(g.phase) && g.deadline_at && g.deadline_at.getTime() <= now) {
+  if (g && g.phase === "question" && g.deadline_at && g.deadline_at.getTime() <= Date.now()) {
     const id = g.id;
     g = await sql.begin(async (tx) => applyDue(tx, await lockGame(tx, id), Date.now()));
   }
-  const empty: PublicState = {
-    serverNow: Date.now(),
-    game: null,
-    question: null,
-    reveal: null,
-    players: [],
-    me: null,
-    awards: null,
-  };
-  if (!g) return empty;
+  if (!g) {
+    return { serverNow: Date.now(), game: null, question: null, reveal: null, players: [], me: null, myAnswer: null, awards: null };
+  }
 
-  const [playerRows, q, meRow] = await Promise.all([
+  const [playerRows, q, meRow, answers] = await Promise.all([
     sql<PlayerRow[]>`select * from players where game_id = ${g.id}`,
     g.round >= 0 ? gameQuestion(sql, g.id, g.round) : Promise.resolve(null),
     playerByToken(sql, token),
+    g.round >= 0
+      ? sql<AnswerRow[]>`select player_id, option, answered_at from answers where game_id = ${g.id} and round = ${g.round}`
+      : Promise.resolve([] as AnswerRow[]),
   ]);
   const players = rankPlayers(playerRows.map(toPublicPlayer));
-  const showQuestion = q && !["lobby", "finished", "leaderboard"].includes(g.phase);
-  const revealed = q && ["reveal", "leaderboard", "finished"].includes(g.phase);
+  const live = q && (g.phase === "question" || g.phase === "reveal");
+  const revealed = q && g.phase === "reveal";
   const me = meRow && meRow.game_id === g.id ? toPublicPlayer(meRow) : null;
+  const myAnswer = me && live ? (answers.find((a) => a.player_id === me.id)?.option ?? null) : null;
+
+  let reveal: PublicState["reveal"] = null;
+  if (revealed && q) {
+    const counts = [0, 0, 0, 0];
+    for (const a of answers) counts[a.option]++;
+    reveal = {
+      correctOption: q.correct_option,
+      explanation: q.explanation,
+      counts,
+      correctPlayerIds: answers
+        .filter((a) => a.option === q.correct_option)
+        .sort((a, b) => a.answered_at.getTime() - b.answered_at.getTime())
+        .map((a) => a.player_id),
+    };
+  }
 
   return {
     serverNow: Date.now(),
@@ -343,45 +284,31 @@ export async function getState(token?: string | null): Promise<PublicState> {
       round: g.round,
       totalRounds: g.total_rounds,
       deadlineAt: g.deadline_at ? g.deadline_at.getTime() : null,
-      buzzedPlayerId: g.buzzed_player_id,
       authorPlayerIds: q ? playerRows.filter((p) => isAuthor(p, q)).map((p) => p.id) : [],
-      lockedPlayerIds: g.locked_player_ids,
-      lastResult: g.last_result,
+      answeredPlayerIds: live ? answers.map((a) => a.player_id) : [],
       settings: g.settings,
     },
-    question:
-      showQuestion && q
-        ? {
-            idx: q.idx,
-            category: q.category,
-            prompt: q.prompt,
-            options: q.options,
-            mediaUrl: q.media_url,
-            authorName: q.author_name,
-          }
-        : null,
-    reveal: revealed && q ? { correctOption: q.correct_option, explanation: q.explanation } : null,
+    question: live && q
+      ? { idx: q.idx, category: q.category, prompt: q.prompt, options: q.options, mediaUrl: q.media_url, authorName: q.author_name }
+      : null,
+    reveal,
     players,
     me,
+    myAnswer,
     awards: g.phase === "finished" ? await computeAwards(sql, g, players) : null,
   };
 }
 
-export async function createGame(count?: number): Promise<string> {
+/** Opens a new game (lobby). Players can join once this exists. */
+export async function createGame(opts: { count?: number; answerSeconds?: number } = {}): Promise<string> {
   const sql = db();
   const settings = await getSettings(sql);
-  const n = Math.max(1, Math.min(50, count ?? settings.question_count));
+  const n = Math.max(1, Math.min(50, opts.count ?? settings.question_count));
+  const answerMs = opts.answerSeconds ? Math.round(opts.answerSeconds * 1000) : settings.answer_ms;
   const pool = await sql<QuestionRow[]>`select * from questions where status = 'approved'`;
   if (pool.length === 0) throw new GameError("no_questions", "The question pool is empty.");
   const picked = pickQuestions(pool, n);
-  const gameSettings: GameSettings = {
-    correct_points: settings.correct_points,
-    wrong_penalty: settings.wrong_penalty,
-    read_ms: settings.read_ms,
-    buzz_ms: settings.buzz_ms,
-    answer_ms: settings.answer_ms,
-    leaderboard_every: settings.leaderboard_every,
-  };
+  const gameSettings: GameSettings = { answer_ms: answerMs, leaderboard_every: settings.leaderboard_every };
   return sql.begin(async (tx) => {
     await tx`update games set status = 'finished', phase = 'finished' where status <> 'finished'`;
     const [g] = await tx<{ id: string }[]>`
@@ -419,7 +346,9 @@ export async function joinGame(
   const sql = db();
   return sql.begin(async (tx) => {
     const g = await latestGame(tx, true);
-    if (!g || g.status === "finished") throw new GameError("no_game", "No game is running yet. Hang tight!", 404);
+    if (!g || g.status === "finished") {
+      throw new GameError("no_game", "The game isn't open yet. It opens at lunch on Thursday, Dec 3!", 404);
+    }
     const players = await tx<PlayerRow[]>`select * from players where game_id = ${g.id}`;
     const { token, hash } = newPlayerToken();
 
@@ -444,39 +373,12 @@ export async function joinGame(
   });
 }
 
-export async function buzz(token: string, round: number): Promise<{ ok: boolean; reason?: string }> {
-  const sql = db();
-  return sql.begin(async (tx) => {
-    const me = await playerByToken(tx, token);
-    if (!me) throw new GameError("not_joined", "Please join the game first.", 401);
-    const now = Date.now();
-    let g = await lockGame(tx, me.game_id);
-    g = await applyDue(tx, g, now);
-    if (g.round !== round) return { ok: false, reason: "wrong_round" };
-    if (g.phase === "answering") return { ok: false, reason: "too_slow" };
-    if (g.phase !== "open") return { ok: false, reason: "not_open" };
-    if (g.locked_player_ids.includes(me.id)) return { ok: false, reason: "locked" };
-    const q = await gameQuestion(tx, g.id, g.round);
-    if (q && isAuthor(me, q)) return { ok: false, reason: "author" };
-    const msAfterOpen = g.opened_at ? Math.max(0, now - g.opened_at.getTime()) : 0;
-    await setGame(tx, g.id, {
-      phase: "answering",
-      buzzed_player_id: me.id,
-      buzz_remaining_ms: Math.max(0, (g.deadline_at?.getTime() ?? now) - now),
-      deadline_at: new Date(now + g.settings.answer_ms),
-    });
-    await tx`update players set buzz_count = buzz_count + 1, buzz_ms_total = buzz_ms_total + ${msAfterOpen}
-             where id = ${me.id}`;
-    await logEvent(tx, g, me.id, "buzz", msAfterOpen);
-    return { ok: true };
-  });
-}
-
+/** Saves (or changes) a player's pick. Whatever is saved when time runs out counts. */
 export async function answer(
   token: string,
   round: number,
   option: number,
-): Promise<{ ok: boolean; correct?: boolean; reason?: string }> {
+): Promise<{ ok: boolean; reason?: string }> {
   const sql = db();
   return sql.begin(async (tx) => {
     const me = await playerByToken(tx, token);
@@ -484,33 +386,20 @@ export async function answer(
     const now = Date.now();
     let g = await lockGame(tx, me.game_id);
     g = await applyDue(tx, g, now);
-    if (g.round !== round || g.phase !== "answering" || g.buzzed_player_id !== me.id) {
-      return { ok: false, reason: "not_your_turn" };
-    }
+    if (g.round !== round || g.phase !== "question") return { ok: false, reason: "closed" };
     const q = await gameQuestion(tx, g.id, g.round);
-    if (!q) return { ok: false, reason: "no_question" };
-    if (option === q.correct_option) {
-      const pts = g.settings.correct_points;
-      await tx`update players set score = score + ${pts}, correct_count = correct_count + 1,
-                 streak = streak + 1, best_streak = greatest(best_streak, streak + 1)
-               where id = ${me.id}`;
-      await logEvent(tx, g, me.id, "correct", null);
-      await setGame(tx, g.id, {
-        phase: "reveal",
-        deadline_at: null,
-        last_result: { playerId: me.id, correct: true, option, points: pts, at: now },
-      });
-      return { ok: true, correct: true };
-    }
-    await applyWrong(tx, g, q, me.id, option, now);
-    return { ok: true, correct: false };
+    if (q && isAuthor(me, q)) return { ok: false, reason: "author" };
+    await tx`insert into answers (game_id, round, player_id, option, answered_at)
+             values (${g.id}, ${round}, ${me.id}, ${option}, ${new Date(now)})
+             on conflict (game_id, round, player_id) do update set option = excluded.option, answered_at = excluded.answered_at`;
+    return { ok: true };
   });
 }
 
 export type HostAction =
   | { action: "next" }
-  | { action: "skip" }
-  | { action: "end" }
+  | { action: "reveal" }
+  | { action: "finish" }
   | { action: "adjust"; playerId: string; delta: number }
   | { action: "kick"; playerId: string };
 
@@ -518,45 +407,38 @@ export async function hostAction(a: HostAction): Promise<void> {
   const sql = db();
   await sql.begin(async (tx) => {
     const latest = await latestGame(tx, true);
-    if (!latest) throw new GameError("no_game", "Create a game first.", 404);
+    if (!latest || latest.status === "finished") throw new GameError("no_game", "Open a game first.", 404);
     const now = Date.now();
-    const g = await applyDue(tx, latest, now);
+    let g = await applyDue(tx, latest, now);
     switch (a.action) {
       case "next": {
         if (g.phase === "lobby") {
-          await startRound(tx, g, 0, now);
+          await startQuestion(tx, g, 0, now);
         } else if (g.phase === "reveal") {
-          const nextStep = afterReveal(g.round, g.total_rounds, g.settings.leaderboard_every);
-          if (nextStep === "finished") {
-            await setGame(tx, g.id, { status: "finished", phase: "finished", deadline_at: null });
-          } else if (nextStep === "leaderboard") {
-            await setGame(tx, g.id, { phase: "leaderboard", deadline_at: null });
-          } else {
-            await startRound(tx, g, g.round + 1, now);
-          }
+          const step = afterReveal(g.round, g.total_rounds, g.settings.leaderboard_every);
+          if (step === "finished") await setGame(tx, g.id, { status: "finished", phase: "finished", deadline_at: null });
+          else if (step === "leaderboard") await setGame(tx, g.id, { phase: "leaderboard", deadline_at: null });
+          else await startQuestion(tx, g, g.round + 1, now);
         } else if (g.phase === "leaderboard") {
-          await startRound(tx, g, g.round + 1, now);
+          await startQuestion(tx, g, g.round + 1, now);
         } else {
-          throw new GameError("busy", "Wait for this question to finish (or press Skip).");
+          throw new GameError("busy", "Time is still running. Press “Reveal now” to close this question early.");
         }
         break;
       }
-      case "skip": {
-        if (!TIMED.includes(g.phase)) throw new GameError("busy", "Nothing to skip right now.");
-        await setGame(tx, g.id, {
-          phase: "reveal",
-          deadline_at: null,
-          last_result: { playerId: null, correct: false, option: null, skipped: true, at: now },
-        });
+      case "reveal": {
+        if (g.phase !== "question") throw new GameError("busy", "There's no open question.");
+        await revealQuestion(tx, g);
         break;
       }
-      case "end": {
+      case "finish": {
+        // Score the open question first so nobody's answer is lost.
+        if (g.phase === "question") g = await revealQuestion(tx, g);
         await setGame(tx, g.id, { status: "finished", phase: "finished", deadline_at: null });
         break;
       }
       case "adjust": {
-        const delta = Math.trunc(a.delta);
-        await tx`update players set score = score + ${delta} where id = ${a.playerId} and game_id = ${g.id}`;
+        await tx`update players set score = score + ${Math.trunc(a.delta)} where id = ${a.playerId} and game_id = ${g.id}`;
         break;
       }
       case "kick": {

@@ -27,11 +27,7 @@ create table if not exists app_settings (
   id               int primary key default 1 check (id = 1),
   submissions_open boolean not null default true,
   question_count   int not null default 20,
-  correct_points   int not null default 100,
-  wrong_penalty    int not null default 50,
-  read_ms          int not null default 3000,
-  buzz_ms          int not null default 15000,
-  answer_ms        int not null default 10000,
+  answer_ms        int not null default 30000,
   leaderboard_every int not null default 5
 );
 insert into app_settings (id) values (1) on conflict do nothing;
@@ -43,15 +39,11 @@ create table if not exists games (
   id                uuid primary key default gen_random_uuid(),
   status            text not null default 'lobby' check (status in ('lobby', 'playing', 'finished')),
   phase             text not null default 'lobby'
-                    check (phase in ('lobby', 'reading', 'open', 'answering', 'reveal', 'leaderboard', 'finished')),
+                    check (phase in ('lobby', 'question', 'reveal', 'leaderboard', 'finished')),
   round             int not null default -1,
   total_rounds      int not null,
   deadline_at       timestamptz,
   opened_at         timestamptz,
-  buzz_remaining_ms int,
-  buzzed_player_id  uuid,
-  locked_player_ids uuid[] not null default '{}',
-  last_result       jsonb,
   settings          jsonb not null,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now()
@@ -83,8 +75,7 @@ create table if not exists players (
   score         int not null default 0,
   correct_count int not null default 0,
   wrong_count   int not null default 0,
-  buzz_count    int not null default 0,
-  buzz_ms_total bigint not null default 0,
+  answer_ms_total bigint not null default 0,
   streak        int not null default 0,
   best_streak   int not null default 0,
   joined_at     timestamptz not null default now(),
@@ -92,15 +83,38 @@ create table if not exists players (
 );
 create index if not exists players_game_idx on players(game_id);
 
-create table if not exists events (
-  id            bigserial primary key,
-  game_id       uuid not null references games(id) on delete cascade,
-  round         int not null,
-  player_id     uuid,
-  type          text not null,
-  ms_after_open int,
-  created_at    timestamptz not null default now()
+-- One row per player per question. Players can change their pick until time is up.
+create table if not exists answers (
+  game_id     uuid not null references games(id) on delete cascade,
+  round       int not null,
+  player_id   uuid not null references players(id) on delete cascade,
+  option      int not null check (option between 0 and 3),
+  answered_at timestamptz not null default now(),
+  primary key (game_id, round, player_id)
 );
+
+-- ---------------------------------------------------------------------------
+-- Upgrade path: if you ran the earlier (buzz-in) version of this file, these
+-- bring the tables in line. Harmless on a fresh database.
+-- ---------------------------------------------------------------------------
+alter table app_settings drop column if exists correct_points;
+alter table app_settings drop column if exists wrong_penalty;
+alter table app_settings drop column if exists read_ms;
+alter table app_settings drop column if exists buzz_ms;
+update app_settings set answer_ms = 30000 where answer_ms = 10000;
+alter table games drop constraint if exists games_phase_check;
+update games set status = 'finished', phase = 'finished'
+  where phase not in ('lobby', 'question', 'reveal', 'leaderboard', 'finished');
+alter table games add constraint games_phase_check
+  check (phase in ('lobby', 'question', 'reveal', 'leaderboard', 'finished'));
+alter table games drop column if exists buzz_remaining_ms;
+alter table games drop column if exists buzzed_player_id;
+alter table games drop column if exists locked_player_ids;
+alter table games drop column if exists last_result;
+alter table players add column if not exists answer_ms_total bigint not null default 0;
+alter table players drop column if exists buzz_count;
+alter table players drop column if exists buzz_ms_total;
+drop table if exists events;
 
 -- ---------------------------------------------------------------------------
 -- Realtime "poke" table. Browsers subscribe to changes here and then re-fetch
@@ -133,6 +147,10 @@ drop trigger if exists players_signal on players;
 create trigger players_signal after insert or update or delete on players
   for each row execute function bump_game_signal();
 
+drop trigger if exists answers_signal on answers;
+create trigger answers_signal after insert or update on answers
+  for each row execute function bump_game_signal();
+
 -- ---------------------------------------------------------------------------
 -- Row level security: the app server connects as the database owner and
 -- bypasses RLS. Browsers (Supabase anon key) can only read game_signals.
@@ -142,7 +160,7 @@ alter table app_settings   enable row level security;
 alter table games          enable row level security;
 alter table game_questions enable row level security;
 alter table players        enable row level security;
-alter table events         enable row level security;
+alter table answers        enable row level security;
 alter table game_signals   enable row level security;
 
 do $$

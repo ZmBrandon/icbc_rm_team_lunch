@@ -14,6 +14,7 @@ import { Media } from "@/components/Media";
 import { Options } from "@/components/Options";
 import { Podium } from "@/components/Podium";
 import { Sticker } from "@/components/Sticker";
+import { HowToPlay } from "@/components/HowToPlay";
 
 export default function HostPage() {
   return (
@@ -29,6 +30,7 @@ function Host() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [count, setCount] = useState(20);
+  const [seconds, setSeconds] = useState(30);
 
   const act = useCallback(
     async (body: Record<string, unknown>) => {
@@ -49,20 +51,21 @@ function Host() {
 
   useHostEffects(state, soundOn, offset);
 
-  // Keyboard: → or Space = Next, S = Skip
+  // Keyboard: → or Space = Next / Reveal now
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "INPUT") return;
-      const phase = state?.game?.phase;
-      if ((e.key === "ArrowRight" || e.key === " ") && phase && ["lobby", "reveal", "leaderboard"].includes(phase)) {
+      const g = state?.game;
+      if (!g || g.status === "finished") return;
+      if (e.key === "ArrowRight" || e.key === " ") {
         e.preventDefault();
-        void act({ action: "next" });
+        if (g.phase === "question") void act({ action: "reveal" });
+        else if (g.phase !== "lobby" || state.players.length > 0) void act({ action: "next" });
       }
-      if (e.key.toLowerCase() === "s" && phase && ["reading", "open", "answering"].includes(phase)) void act({ action: "skip" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [act, state?.game?.phase]);
+  }, [act, state]);
 
   if (!state) return <div className="p-10 text-center opacity-70">{error ?? "Loading…"}</div>;
   const g = state.game;
@@ -77,8 +80,11 @@ function Host() {
       </span>
       <Link className="btn btn-ghost !px-3 !py-1" href="/admin" target="_blank">Questions ↗</Link>
       {g && g.status !== "finished" && (
-        <button className="btn btn-ghost !px-3 !py-1" onClick={() => window.confirm("End the game now?") && act({ action: "end" })}>
-          End game
+        <button
+          className="btn btn-pink !px-3 !py-1"
+          onClick={() => window.confirm("Finish the game now and show everyone the final scoreboard?") && act({ action: "finish" })}
+        >
+          🏁 Finish game
         </button>
       )}
     </div>
@@ -105,13 +111,22 @@ function Host() {
               <h1 className="text-7xl font-extrabold">Lunch Buzz</h1>
             </div>
           )}
-          <div className="card flex items-center gap-3 p-4">
-            <label className="font-bold">Questions</label>
-            <input className="input !w-24" type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} />
-            <button className="btn btn-yellow text-lg" disabled={busy} onClick={() => act({ action: "create", count })}>
-              {g ? "New game" : "Create game"}
+          <div className="card flex flex-wrap items-center justify-center gap-3 p-4">
+            <label className="flex items-center gap-2 font-bold">
+              Questions
+              <input className="input !w-20" type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+            </label>
+            <label className="flex items-center gap-2 font-bold">
+              Seconds per question
+              <input className="input !w-20" type="number" min={5} max={300} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />
+            </label>
+            <button className="btn btn-yellow text-lg" disabled={busy} onClick={() => act({ action: "create", count, answerSeconds: seconds })}>
+              {g ? "Open a new game" : "Open the game"} 🚪
             </button>
           </div>
+          <p className="max-w-xl text-center opacity-70">
+            Opening the game shows a QR code so people can join. Questions start when you press Start.
+          </p>
           {actionError && <p className="font-bold text-red-300">{actionError}</p>}
         </div>
       </Frame>
@@ -177,11 +192,7 @@ function Lobby({ state, toolbar, onStart, busy }: { state: PublicState; toolbar:
             ))}
             {state.players.length === 0 && <Sticker mood="lobby" size="text-8xl" />}
           </div>
-          <div className="card p-4 text-lg">
-            <b>How to play:</b> read the question → when the button turns red, <b>BUZZ!</b> → first buzzer gets 10s to pick
-            the answer. ✅ +{state.game!.settings.correct_points} · ❌ −{state.game!.settings.wrong_penalty} and others can steal.
-            You can&apos;t buzz on your own question 🤐
-          </div>
+          <HowToPlay seconds={Math.round(state.game!.settings.answer_ms / 1000)} />
           <button className="btn btn-yellow self-start text-3xl" disabled={busy || state.players.length === 0} onClick={onStart}>
             Start game ▶
           </button>
@@ -210,28 +221,33 @@ function QuestionScreen({
   const q = state.question;
   const msLeft = useCountdown(g.deadlineAt, offset);
   if (!q) return null;
-  const buzzed = state.players.find((p) => p.id === g.buzzedPlayerId);
-  const r = g.lastResult;
-  const resultPlayer = state.players.find((p) => p.id === r?.playerId);
   const authors = state.players.filter((p) => g.authorPlayerIds.includes(p.id));
-  const locked = state.players.filter((p) => g.lockedPlayerIds.includes(p.id));
+  const eligible = state.players.filter((p) => !g.authorPlayerIds.includes(p.id));
+  const answered = new Set(g.answeredPlayerIds);
+  const answeredCount = eligible.filter((p) => answered.has(p.id)).length;
+  const isLast = g.round + 1 >= g.totalRounds;
 
   let banner: React.ReactNode = null;
-  if (g.phase === "reading") banner = <Banner sticker="waiting" text="Read the question…" />;
-  else if (g.phase === "open")
-    banner = (
-      <Banner
-        sticker={r && !r.correct && r.playerId ? "wrong" : "buzzed"}
-        text={r && !r.correct && r.playerId ? `${resultPlayer?.name} missed! Buzzers open again!` : "BUZZERS OPEN!"}
-        seed={g.lockedPlayerIds.length}
-      />
-    );
-  else if (g.phase === "answering") banner = <Banner sticker="buzzed" text={`${buzzed?.avatar ?? ""} ${buzzed?.name ?? "Someone"} buzzed!`} />;
-  else if (g.phase === "reveal") {
-    if (r?.correct) banner = <Banner sticker="correct" text={`${resultPlayer?.avatar} ${resultPlayer?.name} got it! +${r.points}`} seed={g.round} />;
-    else if (r?.skipped) banner = <Banner sticker="skip" text="Skipped" />;
-    else if (r?.noBuzz) banner = <Banner sticker="nobuzz" text="Nobody buzzed!" />;
-    else banner = <Banner sticker="wrong" text="Nobody got it!" seed={g.round} />;
+  if (g.phase === "reveal" && state.reveal) {
+    const right = state.players.filter((p) => state.reveal!.correctPlayerIds.includes(p.id));
+    if (right.length === 0) banner = <Banner sticker="nobuzz" text="Nobody got it! 😱" />;
+    else if (right.length === eligible.length) banner = <Banner sticker="correct" text="Everyone got it! 🎉" seed={g.round} />;
+    else
+      banner = (
+        <div className="anim-pop flex flex-col items-center gap-3 py-2">
+          <div className="flex items-center gap-4">
+            <Sticker mood="correct" size="text-6xl" seed={g.round} />
+            <div className="text-4xl font-extrabold">{right.length} of {eligible.length} got it!</div>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {right.map((p, i) => (
+              <span key={p.id} className="anim-pop rounded-full bg-emerald-500/80 px-3 py-1 text-lg font-bold" style={{ animationDelay: `${i * 60}ms` }}>
+                {i === 0 && "⚡ "}{p.avatar} {p.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      );
   }
 
   return (
@@ -246,14 +262,29 @@ function QuestionScreen({
           {q.authorName && q.authorName !== "Quizmaster" && (
             <div className="text-lg opacity-75">
               ✍️ Submitted by <b>{q.authorName}</b>
-              {authors.length > 0 && " (they can't buzz 🤐)"}
+              {authors.length > 0 && " (sitting this one out 🤐)"}
             </div>
           )}
-          {g.phase !== "reveal" && <Media url={q.mediaUrl} className="max-h-56" />}
-          {g.phase === "reading" && <CountdownBar msLeft={msLeft} totalMs={g.settings.read_ms} color="bg-sky-400" />}
-          {g.phase === "open" && <CountdownBar msLeft={msLeft} totalMs={g.settings.buzz_ms} />}
-          {g.phase === "answering" && <CountdownBar msLeft={msLeft} totalMs={g.settings.answer_ms} color="bg-pink-400" />}
-          <Options options={q.options} big correctOption={state.reveal?.correctOption} pickedOption={r && !r.correct ? r.option : null} />
+          {g.phase === "question" && <Media url={q.mediaUrl} className="max-h-56" />}
+          {g.phase === "question" && <CountdownBar msLeft={msLeft} totalMs={g.settings.answer_ms} />}
+          <Options options={q.options} big correctOption={state.reveal?.correctOption} counts={state.reveal?.counts} />
+          {g.phase === "question" && (
+            <div className="flex flex-col gap-3">
+              <div className="text-3xl font-extrabold">
+                {answeredCount} / {eligible.length} answered {answeredCount === eligible.length && eligible.length > 0 && "✅"}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {eligible.map((p) => (
+                  <span
+                    key={p.id}
+                    className={`rounded-full px-3 py-1 text-lg font-bold transition ${answered.has(p.id) ? "anim-pop bg-emerald-500/80" : "bg-white/10 opacity-50"}`}
+                  >
+                    {p.avatar} {p.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
           {banner}
           {g.phase === "reveal" && state.reveal && (
             <div className="card anim-slide flex flex-col items-center gap-4 p-6 md:flex-row">
@@ -264,21 +295,27 @@ function QuestionScreen({
               <Media url={q.mediaUrl} />
             </div>
           )}
-          {locked.length > 0 && g.phase !== "reveal" && (
-            <div className="opacity-75">🔒 Out this round: {locked.map((p) => p.name).join(", ")}</div>
-          )}
           <div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
             {g.phase === "reveal" ? (
-              <NextButton onClick={() => act({ action: "next" })} busy={busy} last={g.round + 1 >= g.totalRounds} />
+              <>
+                <NextButton onClick={() => act({ action: "next" })} busy={busy} last={isLast} />
+                {!isLast && (
+                  <button className="btn btn-ghost" disabled={busy} onClick={() => act({ action: "finish" })}>
+                    Make this the last question 🏁
+                  </button>
+                )}
+              </>
             ) : (
-              <button className="btn btn-ghost" onClick={() => act({ action: "skip" })} disabled={busy}>Skip ⏭ (S)</button>
+              <button className="btn btn-yellow text-xl" onClick={() => act({ action: "reveal" })} disabled={busy}>
+                Reveal now ⏩ <span className="text-sm opacity-60">(→)</span>
+              </button>
             )}
             {actionError && <span className="font-bold text-red-300">{actionError}</span>}
           </div>
         </div>
         <aside className="flex flex-col gap-3">
           <div className="text-2xl font-extrabold">Scores</div>
-          <Leaderboard players={state.players} highlightId={g.buzzedPlayerId} limit={12} onAdjust={(playerId, delta) => act({ action: "adjust", playerId, delta })} />
+          <Leaderboard players={state.players} limit={15} onAdjust={(playerId, delta) => act({ action: "adjust", playerId, delta })} />
         </aside>
       </div>
     </Frame>
@@ -305,36 +342,39 @@ function NextButton({ onClick, busy, last = false }: { onClick: () => void; busy
 /** Sounds and confetti on the big screen when things happen. */
 function useHostEffects(state: PublicState | null, soundOn: boolean, offset: number) {
   const g = state?.game;
-  const prev = useRef<{ phase?: string; resultAt?: number; players?: number }>({});
-  const msLeft = useCountdown(g?.phase === "open" || g?.phase === "answering" ? g.deadlineAt : null, offset);
+  const prev = useRef<{ phase?: string; round?: number; players?: number; answered?: number }>({});
+  const msLeft = useCountdown(g?.phase === "question" ? g.deadlineAt : null, offset);
   const lastTick = useRef<number>(0);
 
   useEffect(() => {
     if (!g) return;
     const p = prev.current;
-    if (p.phase !== g.phase) {
-      if (g.phase === "answering" && soundOn) sounds.buzz();
-      if (g.phase === "finished" && p.phase) {
+    const changed = p.phase !== g.phase || p.round !== g.round;
+    if (changed && p.phase) {
+      if (g.phase === "reveal") {
+        const right = state?.reveal?.correctPlayerIds.length ?? 0;
+        if (right > 0) {
+          if (soundOn) sounds.correct();
+          burst();
+        } else if (soundOn) sounds.wrong();
+      }
+      if (g.phase === "question" && soundOn) sounds.buzz();
+      if (g.phase === "leaderboard" && soundOn) sounds.fanfare();
+      if (g.phase === "finished") {
         if (soundOn) sounds.fanfare();
         fireworks();
         setTimeout(() => burst(true), 1200);
       }
-      if (g.phase === "leaderboard" && soundOn) sounds.fanfare();
     }
-    const r = g.lastResult;
-    if (r && r.at !== p.resultAt && p.resultAt !== undefined) {
-      if (r.correct) {
-        if (soundOn) sounds.correct();
-        burst();
-      } else if (r.playerId && soundOn) sounds.wrong();
-    }
+    const answered = g.answeredPlayerIds.length;
+    if (!changed && g.phase === "question" && p.answered !== undefined && answered > p.answered && soundOn) sounds.join();
     if (p.players !== undefined && (state?.players.length ?? 0) > p.players && g.phase === "lobby" && soundOn) sounds.join();
-    prev.current = { phase: g.phase, resultAt: r?.at ?? 0, players: state?.players.length ?? 0 };
-  }, [g, soundOn, state?.players.length]);
+    prev.current = { phase: g.phase, round: g.round, players: state?.players.length ?? 0, answered };
+  }, [g, soundOn, state?.players.length, state?.reveal]);
 
   useEffect(() => {
     const s = Math.ceil(msLeft / 1000);
-    if (soundOn && msLeft > 0 && s <= 3 && s !== lastTick.current) sounds.tick();
+    if (soundOn && msLeft > 0 && s <= 5 && s !== lastTick.current) sounds.tick();
     lastTick.current = s;
   }, [msLeft, soundOn]);
 }

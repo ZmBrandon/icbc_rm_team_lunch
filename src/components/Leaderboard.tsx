@@ -34,11 +34,11 @@ export function Leaderboard({
             {p.name}
             {p.streak >= 3 && <span className="ml-2 anim-wiggle inline-block">🔥</span>}
           </span>
-          <span className="font-extrabold tabular-nums">{p.score}</span>
+          <span className="font-extrabold tabular-nums">{p.score} <span className="text-sm opacity-70">pts</span></span>
           {onAdjust && (
             <span className="ml-2 flex gap-1 text-sm">
-              <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, -50)}>−50</button>
-              <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, 50)}>+50</button>
+              <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, -1)}>−1</button>
+              <button className="btn btn-ghost !px-2 !py-1" onClick={() => onAdjust(p.id, 1)}>+1</button>
             </span>
           )}
         </li>

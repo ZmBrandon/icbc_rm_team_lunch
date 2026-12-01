@@ -103,10 +103,7 @@ function Admin() {
               <input type="checkbox" className="h-5 w-5" checked={settings.submissions_open} onChange={(e) => saveSettings({ submissions_open: e.target.checked })} />
             </label>
             <NumberSetting label="Questions per game" value={settings.question_count} onSave={(v) => saveSettings({ question_count: v })} />
-            <NumberSetting label="Points for correct" value={settings.correct_points} onSave={(v) => saveSettings({ correct_points: v })} />
-            <NumberSetting label="Penalty for wrong" value={settings.wrong_penalty} onSave={(v) => saveSettings({ wrong_penalty: v })} />
-            <NumberSetting label="Buzz window (sec)" value={settings.buzz_ms / 1000} onSave={(v) => saveSettings({ buzz_ms: v * 1000 })} />
-            <NumberSetting label="Answer time (sec)" value={settings.answer_ms / 1000} onSave={(v) => saveSettings({ answer_ms: v * 1000 })} />
+            <NumberSetting label="Seconds per question" value={settings.answer_ms / 1000} onSave={(v) => saveSettings({ answer_ms: v * 1000 })} />
             <NumberSetting label="Scoreboard every N" value={settings.leaderboard_every} onSave={(v) => saveSettings({ leaderboard_every: v })} />
             {msg && <div className="font-bold text-emerald-300">{msg}</div>}
           </div>
@@ -206,7 +203,7 @@ function Editor({ q, onClose, onSaved }: { q: QuestionRow; onClose: () => void; 
         <textarea className="input" placeholder="Explanation" value={d.explanation} onChange={(e) => setD({ ...d, explanation: e.target.value })} />
         <input className="input" placeholder="GIF / image https link" value={d.mediaUrl} onChange={(e) => setD({ ...d, mediaUrl: e.target.value })} />
         <label className="text-sm">
-          Author name (must match their player name to block them from buzzing)
+          Author name (must match their player name so they sit out their own question)
           <input className="input mt-1" value={d.authorName} onChange={(e) => setD({ ...d, authorName: e.target.value })} />
         </label>
         {error && <p className="font-bold text-red-300">{error}</p>}

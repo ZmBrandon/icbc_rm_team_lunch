@@ -74,20 +74,22 @@ export function afterReveal(
   return "next";
 }
 
-/** Players ranked by score, then correct answers, then name. */
-export function rankPlayers<T extends { score: number; correctCount: number; name: string }>(
-  players: readonly T[],
-): T[] {
-  return [...players].sort(
-    (a, b) => b.score - a.score || b.correctCount - a.correctCount || a.name.localeCompare(b.name),
-  );
+type Rankable = { score: number; avgCorrectMs: number | null; name: string };
+
+function tieKey(p: Rankable): number {
+  return p.avgCorrectMs ?? Number.MAX_SAFE_INTEGER;
 }
 
-/** Rank numbers with ties ("1, 2, 2, 4"). */
-export function rankNumbers(players: readonly { score: number }[]): number[] {
+/** Players ranked by score, then by faster average time on correct answers, then name. */
+export function rankPlayers<T extends Rankable>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => b.score - a.score || tieKey(a) - tieKey(b) || a.name.localeCompare(b.name));
+}
+
+/** Rank numbers with ties ("1, 2, 2, 4"); equal score and equal speed share a place. */
+export function rankNumbers(players: readonly Rankable[]): number[] {
   return players.map((p, i) => {
     let r = i;
-    while (r > 0 && players[r - 1].score === p.score) r--;
+    while (r > 0 && players[r - 1].score === p.score && tieKey(players[r - 1]) === tieKey(p)) r--;
     return r + 1;
   });
 }

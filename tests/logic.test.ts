@@ -57,13 +57,15 @@ describe("afterReveal", () => {
 });
 
 describe("ranking", () => {
-  it("sorts by score then correct answers and handles ties", () => {
+  it("sorts by score, then faster average, and handles ties", () => {
     const ranked = rankPlayers([
-      { name: "b", score: 100, correctCount: 1 },
-      { name: "a", score: 200, correctCount: 2 },
-      { name: "c", score: 100, correctCount: 2 },
+      { name: "b", score: 3, avgCorrectMs: 9000 },
+      { name: "a", score: 5, avgCorrectMs: 12000 },
+      { name: "c", score: 3, avgCorrectMs: 4000 },
+      { name: "d", score: 0, avgCorrectMs: null },
+      { name: "e", score: 0, avgCorrectMs: null },
     ]);
-    expect(ranked.map((p) => p.name)).toEqual(["a", "c", "b"]);
-    expect(rankNumbers(ranked)).toEqual([1, 2, 2]);
+    expect(ranked.map((p) => p.name)).toEqual(["a", "c", "b", "d", "e"]);
+    expect(rankNumbers(ranked)).toEqual([1, 2, 3, 4, 4]);
   });
 });

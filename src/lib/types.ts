@@ -1,13 +1,6 @@
 // Types shared by the server (API routes) and the browser.
 
-export type Phase =
-  | "lobby"
-  | "reading"
-  | "open"
-  | "answering"
-  | "reveal"
-  | "leaderboard"
-  | "finished";
+export type Phase = "lobby" | "question" | "reveal" | "leaderboard" | "finished";
 
 export const CATEGORIES = [
   "ICBC & Insurance",
@@ -18,10 +11,6 @@ export const CATEGORIES = [
 export type Category = (typeof CATEGORIES)[number];
 
 export interface GameSettings {
-  correct_points: number;
-  wrong_penalty: number;
-  read_ms: number;
-  buzz_ms: number;
   answer_ms: number;
   leaderboard_every: number;
 }
@@ -31,26 +20,16 @@ export interface AppSettings extends GameSettings {
   question_count: number;
 }
 
-export interface LastResult {
-  playerId: string | null;
-  correct: boolean;
-  option: number | null;
-  timeout?: boolean;
-  noBuzz?: boolean;
-  skipped?: boolean;
-  points?: number;
-  at: number;
-}
-
 export interface PublicPlayer {
   id: string;
   name: string;
   avatar: string;
+  /** Number of correct answers (plus any host adjustments). */
   score: number;
   correctCount: number;
   wrongCount: number;
-  buzzCount: number;
-  avgBuzzMs: number | null;
+  /** Average seconds to answer, over correct answers (tie-breaker). */
+  avgCorrectMs: number | null;
   streak: number;
   bestStreak: number;
 }
@@ -71,10 +50,9 @@ export interface PublicState {
     round: number;
     totalRounds: number;
     deadlineAt: number | null;
-    buzzedPlayerId: string | null;
     authorPlayerIds: string[];
-    lockedPlayerIds: string[];
-    lastResult: LastResult | null;
+    /** Who has answered the current question (not what they picked). */
+    answeredPlayerIds: string[];
     settings: GameSettings;
   };
   question: null | {
@@ -86,9 +64,17 @@ export interface PublicState {
     authorName: string;
   };
   /** Only present once the current question is revealed. */
-  reveal: null | { correctOption: number; explanation: string };
+  reveal: null | {
+    correctOption: number;
+    explanation: string;
+    /** How many players picked each option. */
+    counts: number[];
+    correctPlayerIds: string[];
+  };
   players: PublicPlayer[];
   me: PublicPlayer | null;
+  /** My pick for the current question, if any. */
+  myAnswer: number | null;
   awards: Award[] | null;
 }
 

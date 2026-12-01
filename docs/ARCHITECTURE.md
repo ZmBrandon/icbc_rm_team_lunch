@@ -1,5 +1,7 @@
 # Lunch Buzz — 架构设计
 
+> **v0.2 更新（Dec 1）**：玩法改为全员作答。状态机简化为 `lobby → question → reveal → (leaderboard) → … → finished`；新增 `answers` 表（每人每题一行，可覆盖），倒计时到期或主持人点 Reveal 时在一个事务里统一计分；`events` 表和抢答相关字段已删除（`schema.sql` 带升级语句）。下文抢答时序图仅作历史参考。
+
 > 配合 [PRD.md](./PRD.md) 阅读。图用 Mermaid 写，GitHub / VS Code（装 Mermaid 插件）可直接渲染。
 
 ## 1. 关键技术决策

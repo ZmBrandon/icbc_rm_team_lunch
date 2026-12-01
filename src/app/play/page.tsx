@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { api, ApiError } from "@/lib/client/api";
 import { getDeviceId, loadName, loadSession, saveName, saveSession, type Session } from "@/lib/client/device";
 import { burst } from "@/lib/client/fx";
@@ -12,6 +13,7 @@ import { Leaderboard } from "@/components/Leaderboard";
 import { Media } from "@/components/Media";
 import { Options } from "@/components/Options";
 import { Sticker } from "@/components/Sticker";
+import { HowToPlay, OpensNotice } from "@/components/HowToPlay";
 
 export default function PlayPage() {
   const [session, setSession] = useState<Session | null>(null);
@@ -51,7 +53,7 @@ export default function PlayPage() {
   }
   return (
     <Shell me={state.me}>
-      <Game state={state} token={session!.token} offset={offset} refresh={refresh} />
+      <Game key={state.game.id} state={state} token={session!.token} offset={offset} refresh={refresh} />
     </Shell>
   );
 }
@@ -109,8 +111,8 @@ function JoinForm({ state, onJoined }: { state: PublicState; onJoined: (s: Sessi
       <div className="anim-pop">
         <div className="text-8xl anim-wiggle inline-block">🔔</div>
         <h1 className="mt-2 text-4xl font-extrabold">Join the game</h1>
-        {noGame && <p className="mt-2 opacity-80">The host hasn&apos;t opened the game yet. You can enter your name now.</p>}
       </div>
+      {noGame && <OpensNotice />}
       <form
         className="card flex w-full flex-col gap-4 p-5"
         onSubmit={(e) => {
@@ -139,13 +141,17 @@ function JoinForm({ state, onJoined }: { state: PublicState; onJoined: (s: Sessi
           </div>
         ) : (
           <button className="btn btn-yellow text-xl" disabled={busy || noGame || !name.trim()}>
-            {noGame ? "Waiting for host…" : busy ? "Joining…" : "Let's go! 🚀"}
+            {noGame ? "Not open yet ⏳" : busy ? "Joining…" : "Let's go! 🚀"}
           </button>
         )}
       </form>
       {state.players.length > 0 && !noGame && (
         <p className="opacity-70">{state.players.length} player{state.players.length > 1 ? "s" : ""} already in</p>
       )}
+      {noGame && (
+        <Link href="/submit" className="btn btn-pink w-full text-lg">✍️ Submit a question meanwhile</Link>
+      )}
+      <HowToPlay compact seconds={!noGame && state.game ? Math.round(state.game.settings.answer_ms / 1000) : 30} />
     </div>
   );
 }
@@ -165,58 +171,42 @@ function Game({
   const me = state.me!;
   const q = state.question;
   const msLeft = useCountdown(g.deadlineAt, offset);
-  const [pending, setPending] = useState(false);
+  const [pick, setPick] = useState<{ round: number; option: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const isAuthor = g.authorPlayerIds.includes(me.id);
-  const locked = g.lockedPlayerIds.includes(me.id);
-  const buzzedPlayer = state.players.find((p) => p.id === g.buzzedPlayerId);
-  const iBuzzed = g.phase === "answering" && g.buzzedPlayerId === me.id;
+  const seconds = Math.round(g.settings.answer_ms / 1000);
 
-  // Celebrate / commiserate on my own results.
-  const lastSeen = useRef<number | null>(null);
+  // My pick: the optimistic local one for this round, else what the server has.
+  const myPick = pick && pick.round === g.round ? pick.option : state.myAnswer;
+  const gotIt = g.phase === "reveal" && !!state.reveal?.correctPlayerIds.includes(me.id);
+
+  // Celebrate when the answer is revealed and I got it.
+  const celebrated = useRef<number | null>(null);
   useEffect(() => {
-    const r = g.lastResult;
-    if (!r || r.at === lastSeen.current) return;
-    lastSeen.current = r.at;
-    if (r.playerId !== me.id) return;
-    if (r.correct) {
+    if (g.phase !== "reveal" || celebrated.current === g.round) return;
+    celebrated.current = g.round;
+    if (gotIt) {
       burst();
       navigator.vibrate?.([60, 40, 60]);
-    } else {
-      navigator.vibrate?.(300);
+    } else if (!isAuthor) {
+      navigator.vibrate?.(200);
     }
-  }, [g.lastResult, me.id]);
+  }, [g.phase, g.round, gotIt, isAuthor]);
 
-  // Clear the notice when the round changes.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset per round
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset per question
     setNotice(null);
   }, [g.round, g.phase]);
 
-  async function doBuzz() {
-    if (pending) return;
-    setPending(true);
-    navigator.vibrate?.(40);
+  async function choose(option: number) {
+    setPick({ round: g.round, option });
+    navigator.vibrate?.(30);
     try {
-      const r = await api<{ ok: boolean; reason?: string }>("/api/game/buzz", { body: { round: g.round }, token });
-      if (!r.ok) setNotice(r.reason === "too_slow" ? "Too slow! Someone beat you 🐢" : r.reason === "author" ? "That's your question 🤐" : null);
+      const r = await api<{ ok: boolean; reason?: string }>("/api/game/answer", { body: { round: g.round, option }, token });
+      if (!r.ok) setNotice(r.reason === "author" ? "That's your question 🤐" : "Time's up for this one!");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : String(e));
     } finally {
-      setPending(false);
-      void refresh();
-    }
-  }
-
-  async function doAnswer(option: number) {
-    if (pending) return;
-    setPending(true);
-    try {
-      await api("/api/game/answer", { body: { round: g.round, option }, token });
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : String(e));
-    } finally {
-      setPending(false);
       void refresh();
     }
   }
@@ -228,6 +218,7 @@ function Game({
         <h2 className="text-3xl font-extrabold">You&apos;re in, {me.name}!</h2>
         <p className="opacity-80">Waiting for the host to start… grab some food 🍱</p>
         <p className="text-sm opacity-60">{state.players.length} players joined</p>
+        <HowToPlay compact seconds={seconds} />
       </Center>
     );
   }
@@ -241,10 +232,10 @@ function Game({
         <Sticker mood={rank === 1 ? "trophy" : rank <= 3 ? "correct" : "waiting"} size="text-8xl" />
         <h2 className="text-4xl font-extrabold">{rank === 1 ? "You won! 👑" : `You placed #${rank}`}</h2>
         <p className="text-xl">
-          {me.score} points · {me.correctCount} correct · {me.buzzCount} buzzes
+          {me.score} points · {me.correctCount} correct
         </p>
         <div className="w-full">
-          <Leaderboard players={state.players} highlightId={me.id} limit={10} />
+          <Leaderboard players={state.players} highlightId={me.id} />
         </div>
         <p className="opacity-70">Thanks for playing! 🎉</p>
       </Center>
@@ -257,49 +248,48 @@ function Game({
       <div className="flex flex-col gap-4">
         <h2 className="text-center text-3xl font-extrabold">Scoreboard 📊</h2>
         <p className="text-center text-xl">You&apos;re #{rankNumbers(state.players)[idx]} with {me.score} pts</p>
-        <Leaderboard players={state.players} highlightId={me.id} limit={8} />
+        <Leaderboard players={state.players} highlightId={me.id} limit={10} />
       </div>
     );
   }
 
   if (!q) return <Center><Sticker mood="waiting" /></Center>;
 
-  const live = g.phase !== "reveal";
   const header = (
-    <div className={live ? "mb-1" : "mb-3"}>
+    <div>
       <div className="flex justify-between text-sm font-bold opacity-75">
         <span>Question {g.round + 1} / {g.totalRounds}</span>
         <span className="truncate pl-2">{q.category}</span>
       </div>
-      <h2 className={`mt-1 font-extrabold leading-snug ${live && !iBuzzed ? "text-xl" : "text-2xl"}`}>{q.prompt}</h2>
+      <h2 className="mt-1 text-2xl font-extrabold leading-snug">{q.prompt}</h2>
     </div>
   );
 
   if (g.phase === "reveal") {
-    const r = g.lastResult;
-    const mine = r?.playerId === me.id;
-    const who = state.players.find((p) => p.id === r?.playerId);
-    let mood: Parameters<typeof Sticker>[0]["mood"] = "nobuzz";
-    let line = "Nobody got it!";
-    if (r?.correct && mine) { mood = "correct"; line = `Nailed it! +${r.points ?? 100}`; }
-    else if (r?.correct) { mood = "correct"; line = `${who?.avatar ?? ""} ${who?.name ?? "Someone"} got it!`; }
-    else if (r?.skipped) { mood = "skip"; line = "Skipped"; }
-    else if (r?.noBuzz) { mood = "nobuzz"; line = "Nobody buzzed!"; }
-    else if (mine) { mood = "wrong"; line = r?.timeout ? "Time's up!" : "Not quite…"; }
-    else { mood = "wrong"; line = "Nobody got it!"; }
+    const total = state.reveal?.counts.reduce((a, b) => a + b, 0) ?? 0;
+    const right = state.reveal?.correctPlayerIds.length ?? 0;
+    let mood: Parameters<typeof Sticker>[0]["mood"];
+    let line: string;
+    if (isAuthor) { mood = "author"; line = "Your question! How did everyone do?"; }
+    else if (gotIt) { mood = "correct"; line = "Correct! +1"; }
+    else if (myPick == null) { mood = "nobuzz"; line = "No answer this time"; }
+    else { mood = "wrong"; line = "Not quite…"; }
     return (
       <div className="flex flex-col gap-4">
         {header}
         <div className="flex items-center gap-4">
           <Sticker mood={mood} size="text-6xl" seed={g.round} />
-          <div className="text-2xl font-extrabold">{line}</div>
+          <div>
+            <div className="text-2xl font-extrabold">{line}</div>
+            <div className="opacity-75">{right} of {total} got it right</div>
+          </div>
         </div>
-        <Options options={q.options} correctOption={state.reveal?.correctOption} pickedOption={mine ? r?.option : null} />
+        <Options options={q.options} correctOption={state.reveal?.correctOption} selected={myPick} counts={state.reveal?.counts} />
         {state.reveal?.explanation && (
           <div className="card anim-slide p-4">
             <div className="text-sm font-bold uppercase tracking-wider opacity-70">💡 Why</div>
             <p className="text-lg">{state.reveal.explanation}</p>
-            {q.authorName && <p className="mt-2 text-sm opacity-70">Question by {q.authorName}</p>}
+            {q.authorName && q.authorName !== "Quizmaster" && <p className="mt-2 text-sm opacity-70">Question by {q.authorName}</p>}
           </div>
         )}
         <Media url={q.mediaUrl} />
@@ -308,67 +298,30 @@ function Game({
     );
   }
 
-  // reading / open / answering
+  // question phase
   return (
-    <div className="flex flex-1 flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-4">
       {header}
-      {g.phase === "reading" && <CountdownBar msLeft={msLeft} totalMs={g.settings.read_ms} color="bg-sky-400" />}
-      {g.phase === "open" && <CountdownBar msLeft={msLeft} totalMs={g.settings.buzz_ms} />}
-      {g.phase === "answering" && <CountdownBar msLeft={msLeft} totalMs={g.settings.answer_ms} color="bg-pink-400" />}
-
-      {iBuzzed ? (
-        <div className="flex flex-col gap-3">
-          <div className="anim-pop text-center text-2xl font-extrabold">You buzzed! Pick your answer 👇</div>
-          <Options options={q.options} onPick={(i) => void doAnswer(i)} />
-        </div>
-      ) : (
+      <CountdownBar msLeft={msLeft} totalMs={g.settings.answer_ms} />
+      <Media url={q.mediaUrl} className="max-h-40" />
+      {isAuthor ? (
         <>
-          <Options options={q.options} compact />
-          <div className="mt-auto flex flex-col items-center gap-2 pt-1">
-            {isAuthor ? (
-              <>
-                <Sticker mood="author" size="text-6xl" />
-                <p className="text-center text-lg font-bold">This is your question. Sit back and enjoy! 🍿</p>
-              </>
-            ) : locked ? (
-              <>
-                <Sticker mood="locked" size="text-6xl" />
-                <p className="text-center text-lg font-bold">You&apos;re out for this one.</p>
-              </>
-            ) : g.phase === "answering" ? (
-              <>
-                <Sticker mood="buzzed" size="text-6xl" />
-                <p className="text-center text-xl font-extrabold">
-                  {buzzedPlayer?.avatar} {buzzedPlayer?.name ?? "Someone"} buzzed!
-                </p>
-              </>
-            ) : (
-              <BuzzButton disabled={g.phase !== "open" || pending} onBuzz={doBuzz} reading={g.phase === "reading"} />
-            )}
-            {notice && <p className="anim-shake text-center font-bold text-yellow-300">{notice}</p>}
+          <Options options={q.options} disabled />
+          <div className="flex flex-col items-center gap-2 pt-2 text-center">
+            <Sticker mood="author" size="text-6xl" />
+            <p className="text-lg font-bold">This is your question. Sit back and enjoy! 🍿</p>
           </div>
         </>
+      ) : (
+        <>
+          <Options options={q.options} selected={myPick} onPick={(i) => void choose(i)} disabled={msLeft <= 0} />
+          <p className="text-center font-bold">
+            {myPick == null ? "Tap an answer 👆" : "✓ Answer saved. You can change it until time's up."}
+          </p>
+        </>
       )}
+      {notice && <p className="anim-shake text-center font-bold text-yellow-300">{notice}</p>}
     </div>
-  );
-}
-
-function BuzzButton({ disabled, onBuzz, reading }: { disabled: boolean; onBuzz: () => void; reading: boolean }) {
-  return (
-    <button
-      type="button"
-      onPointerDown={(e) => {
-        e.preventDefault();
-        if (!disabled) onBuzz();
-      }}
-      disabled={disabled}
-      className={`flex h-44 w-44 select-none items-center justify-center rounded-full text-4xl font-extrabold tracking-wide transition
-        ${reading ? "bg-slate-500 text-white/70" : "bg-red-500 text-white anim-ring shadow-[0_10px_0_#991b1b] active:translate-y-2 active:shadow-[0_2px_0_#991b1b]"}
-        disabled:opacity-80`}
-      style={{ touchAction: "manipulation" }}
-    >
-      {reading ? "Ready…" : "BUZZ!"}
-    </button>
   );
 }
 

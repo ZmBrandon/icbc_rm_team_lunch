@@ -6,40 +6,56 @@ const COLORS = ["bg-rose-500", "bg-sky-500", "bg-amber-500", "bg-emerald-500"];
 export function Options({
   options,
   correctOption,
-  pickedOption,
+  selected,
   onPick,
+  counts,
   big = false,
-  compact = false,
+  disabled = false,
 }: {
   options: string[];
   correctOption?: number | null;
-  pickedOption?: number | null;
+  /** The viewer's own pick. */
+  selected?: number | null;
   onPick?: (i: number) => void;
+  /** How many people picked each option (shown after reveal). */
+  counts?: number[];
   big?: boolean;
-  compact?: boolean;
+  disabled?: boolean;
 }) {
   const revealed = correctOption !== undefined && correctOption !== null;
   return (
-    <div className={`grid ${compact ? "gap-2" : "gap-3"} ${big || compact ? "grid-cols-2" : "grid-cols-1"}`}>
+    <div className={`grid gap-3 ${big ? "grid-cols-2" : "grid-cols-1"}`}>
       {options.map((opt, i) => {
         const isCorrect = revealed && i === correctOption;
-        const isWrongPick = revealed && pickedOption === i && i !== correctOption;
-        const dim = revealed && !isCorrect;
-        const Tag = onPick ? "button" : "div";
+        const isSelected = selected === i;
+        const isWrongPick = revealed && isSelected && !isCorrect;
+        const dim = revealed ? !isCorrect && !isWrongPick : selected != null && !isSelected;
+        const clickable = !!onPick && !disabled && !revealed;
         return (
-          <Tag
+          <button
             key={i}
-            {...(onPick ? { onClick: () => onPick(i), type: "button" as const } : {})}
-            className={`flex items-center gap-3 rounded-2xl px-4 text-left font-bold shadow-lg transition
-              ${big ? "py-5 text-2xl md:text-3xl" : compact ? "gap-2 !px-2 py-2 text-sm" : "py-4 text-lg"}
-              ${COLORS[i]} ${dim ? "opacity-35" : ""} ${isCorrect ? "ring-4 ring-white anim-pop" : ""}
-              ${isWrongPick ? "anim-shake line-through" : ""} ${onPick ? "active:scale-95" : ""}`}
+            type="button"
+            disabled={!clickable}
+            onClick={() => clickable && onPick?.(i)}
+            className={`relative flex items-center gap-3 rounded-2xl px-4 text-left font-bold shadow-lg transition disabled:cursor-default
+              ${big ? "py-5 text-2xl md:text-3xl" : "py-4 text-lg"}
+              ${COLORS[i]} ${dim ? "opacity-40" : ""}
+              ${isCorrect ? "ring-4 ring-white anim-pop" : ""}
+              ${isSelected && !revealed ? "scale-[1.03] ring-4 ring-yellow-300" : ""}
+              ${isWrongPick ? "anim-shake ring-4 ring-red-300" : ""}
+              ${clickable ? "active:scale-95" : ""}`}
           >
-            <span className={`flex shrink-0 items-center justify-center rounded-full bg-white/25 font-extrabold ${big ? "h-12 w-12" : compact ? "h-6 w-6 text-xs" : "h-9 w-9"}`}>
-              {isCorrect ? "✓" : LETTERS[i]}
+            <span className={`flex shrink-0 items-center justify-center rounded-full bg-white/25 font-extrabold ${big ? "h-12 w-12" : "h-9 w-9"}`}>
+              {isCorrect ? "✓" : isWrongPick ? "✗" : LETTERS[i]}
             </span>
-            <span className="leading-tight">{opt}</span>
-          </Tag>
+            <span className="flex-1 leading-tight">{opt}</span>
+            {isSelected && !revealed && <span className="text-sm font-extrabold">YOUR PICK</span>}
+            {revealed && counts && (
+              <span className={`rounded-full bg-black/25 px-3 py-0.5 tabular-nums ${big ? "text-2xl" : "text-base"}`}>
+                {counts[i]} 👤
+              </span>
+            )}
+          </button>
         );
       })}
     </div>
